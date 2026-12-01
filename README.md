@@ -10,6 +10,8 @@ During rotation the internal display can disappear from WindowServer's display l
 
 The plugin also watches the internal framebuffer's `IOFBTransform`. After a change settles for 1.6 seconds, it calls IOGraphics' connection-change function to restore display enumeration without plugging or unplugging a monitor.
 
+`DisplayHelper/FBDisplayHelper.swift` is a companion user-session helper. It reads CoreGraphics mirror bounds and rotation and sends the active viewport to the Wacom touchscreen driver through IORegistry. The helper and kext together keep touch coordinates aligned when the internal panel mirrors a different aspect ratio. It is independent of IntelISHRotation, which continues to own sensor-driven orientation changes.
+
 An IOResources bootstrap registers the guard before Lilu closes registration. The IOGraphics function is resolved when IOGraphics loads; there are no graphics-symbol imports at boot injection.
 
 ## Dependencies and source
@@ -38,6 +40,8 @@ xcodebuild -project FBReannounce.xcodeproj -target FBReannounce \
 ```
 
 The tested compiler is Xcode 15.2. Output is `build/Release/FBReannounce.kext`. SDKs and build products are not tracked.
+
+Build the display helper on macOS with `swiftc DisplayHelper/FBDisplayHelper.swift -o FBDisplayHelper`. Install it as a per-user LaunchAgent using `DisplayHelper/org.yjmd2222.FBDisplayHelper.plist`; update its program path to the installed executable.
 
 ## Install and verify
 
