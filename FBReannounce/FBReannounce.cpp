@@ -22,6 +22,7 @@
 #include <Library/plugin_start.cpp>
 #include "CleanupGuard.hpp"
 #include "NativeHiDPICheck.hpp"
+#include "TahoePatches.hpp"
 #include "ReannouncePolicy.hpp"
 
 static const char *procWindowServer = "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer";
@@ -60,6 +61,20 @@ static UserPatcher::BinaryModInfo binaryMod[] {
 	{libSkyLight, patches, arrsize(patches), 0, 0, 0, 0}
 };
 
+// Tahoe 26.7.3: cleanup guard only (Apple already guards the menu-bar site); HiDPI check re-ported.
+static UserPatcher::BinaryModPatch tahoePatches[] {
+	{CPU_TYPE_X86_64, 0, TahoeCleanupGuard::findBytes, TahoeCleanupGuard::replBytes, sizeof(TahoeCleanupGuard::findBytes), 0, 1, UserPatcher::FileSegment::SegmentTextText, 1}
+};
+static UserPatcher::BinaryModInfo tahoeBinaryMod[] {
+	{libSkyLight, tahoePatches, arrsize(tahoePatches), 0, 0, 0, 0}
+};
+static UserPatcher::BinaryModPatch tahoeHiDPIPatch[] {
+	{CPU_TYPE_X86_64, 0, TahoeNativeHiDPICheck::findBytes, TahoeNativeHiDPICheck::replBytes, sizeof(TahoeNativeHiDPICheck::findBytes), 0, 1, UserPatcher::FileSegment::SegmentTextText, 1}
+};
+static UserPatcher::BinaryModInfo tahoeHiDPIMod[] {
+	{"/System/Library/Frameworks/CoreDisplay.framework/Versions/A/CoreDisplay", tahoeHiDPIPatch, arrsize(tahoeHiDPIPatch), 0, 0, 0, 0}
+};
+
 static UserPatcher::ProcInfo procInfo[] {
 	{procWindowServer, static_cast<uint32_t>(sizeof("/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer") - 1), 1, UserPatcher::ProcInfo::MatchExact}
 };
@@ -76,10 +91,22 @@ static KernelPatcher::KextInfo graphicsInfo {"com.apple.iokit.IOGraphicsFamily",
 static const char *disableArgs[] {"-fbreannounceoff"};
 PluginConfiguration ADDPR(config) {
     xStringify(PRODUCT_NAME), parseModuleVersion(xStringify(MODULE_VERSION)), LiluAPI::AllowNormal,
-    disableArgs, 1, nullptr, 0, nullptr, 0, KernelVersion::Ventura, KernelVersion::Ventura,
+    disableArgs, 1, nullptr, 0, nullptr, 0, KernelVersion::Ventura, KernelVersion::Tahoe,
     []() {
+        const bool isVentura = getKernelVersion() == KernelVersion::Ventura;
+        const bool isTahoe = getKernelVersion() == KernelVersion::Tahoe;
         // Preserve the standalone guard's disable switch for recovery.
         if (checkKernelArgument("-wsngoff")) guardStatus = cleanupGuardStatus = "disabled by -wsngoff";
+        else if (isTahoe) {
+            guardStatus = "not needed on Tahoe (SkyLight already null-checks)";
+            if (checkKernelArgument("-wscleanupoff")) cleanupGuardStatus = "disabled by -wscleanupoff";
+            else {
+                auto result = lilu.onProcLoad(procInfo, arrsize(procInfo), nullptr, nullptr, tahoeBinaryMod, arrsize(tahoeBinaryMod));
+                cleanupGuardStatus = result == LiluAPI::Error::NoError ? "registered (Tahoe 26.7.3)" : "registration failed";
+                SYSLOG("fbreannounce", "Tahoe SkyLight cleanup guard: %s (%lu bytes), API=%d", cleanupGuardStatus, sizeof(TahoeCleanupGuard::findBytes), static_cast<int>(result));
+            }
+        }
+        else if (!isVentura) guardStatus = cleanupGuardStatus = "no patterns for this macOS";
         else {
             const bool cleanupDisabled = checkKernelArgument("-wscleanupoff");
             if (cleanupDisabled) binaryMod[0].count = 1;
@@ -90,8 +117,9 @@ PluginConfiguration ADDPR(config) {
                    guardStatus, sizeof(findBytes), cleanupGuardStatus, sizeof(WSCleanupGuard::findBytes), static_cast<int>(result));
         }
         if (checkKernelArgument("-fbhidpioff")) nativeHiDPIStatus = "disabled by -fbhidpioff";
+        else if (!isVentura && !isTahoe) nativeHiDPIStatus = "no patterns for this macOS";
         else {
-            auto result = lilu.onProcLoad(procInfo, arrsize(procInfo), nullptr, nullptr, nativeHiDPIMod, arrsize(nativeHiDPIMod));
+            auto result = lilu.onProcLoad(procInfo, arrsize(procInfo), nullptr, nullptr, isTahoe ? tahoeHiDPIMod : nativeHiDPIMod, 1);
             nativeHiDPIStatus = result == LiluAPI::Error::NoError ? "registered" : "registration failed";
             SYSLOG("fbreannounce", "native HiDPI orientation check: %s (%lu bytes), API=%d", nativeHiDPIStatus, sizeof(NativeHiDPICheck::findBytes), static_cast<int>(result));
         }

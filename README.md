@@ -1,6 +1,6 @@
 # FBReannounce
 
-Updated 2026-10-09. Version **0.2.5** tests conditional framebuffer reannounce on the **HP Elite x2 1012 G2** with **macOS Ventura 13.7.8 (22H730)**. Version0.2.3’s SkyLight guards, rotated scaling and portrait HiDPI correction are boot verified. The0.2.4 test never skipped because its power-state read was wrong;0.2.5 corrects that read and is boot verified with all three cache patches applied. The user still reports small text on the first portrait transition; this checkpoint does not claim the scaling or blanking issue is resolved.
+Updated 2026-12-02. Version **0.3.0** supports the **HP Elite x2 1012 G2** on Ventura 13.7.8 and Tahoe 26.7.3. Tahoe-specific cleanup and HiDPI patches are described below. Ventura 0.2.5 behavior remains supported. Tahoe runtime is boot verified; physical rotation/HiDPI behavior on Tahoe is not claimed here.
 
 This is a custom workaround for that machine/OS build. It requires the **patched Lilu user patcher**, not stock upstream Lilu. The SkyLight guard functionality that was previously distributed as standalone **WSNullGuard** is incorporated here; do not load that old bundle alongside FBReannounce.
 
@@ -113,3 +113,9 @@ Run `clang++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined tests
 ### Power-state correction (0.2.5)
 
 The0.2.4 hardware test recorded6 changes,6 fired reconnects and0 skipped. Display child and clock/count were valid, but power always read0. `IOPowerManagement` stores an IOServicePM object which serializes as a dictionary; casting the kernel property to OSDictionary failed.0.2.5 reads the provider’s completed state using `IOService::getPowerState()` instead, as documented by MacKernelSDK/IOKit/IOService.h and [Apple’s XNU implementation](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/IOServicePM.cpp). Thus0.2.4 did not establish whether actually skipping reconnects helps blanking. First portrait still required two app HiDPI repairs; subsequent transitions stayed HiDPI.0.2.5 keeps the same policy and diagnostics. It booted with all guards/HiDPI patches active; the first portrait still starts with small text in the user’s retest. Controlled software rotation and decision-log analysis are the next steps; no further physical test is needed merely to collect logging.
+
+## Tahoe 26.7.3 support (0.3.0)
+
+Tahoe patterns are isolated in `FBReannounce/TahoePatches.hpp` and were derived from macOS 26.7.3 (25G342) images. Tahoe already null-checks the menu-bar display lookup, so FBReannounce skips that Ventura guard. It registers a Tahoe-specific `connectionDeallocate` cleanup guard and a CoreDisplay portrait HiDPI eligibility patch that sorts pixel dimensions before applying the existing thresholds. Patterns are build-specific; do not assume they match later Tahoe releases.
+
+Boot verified on Tahoe 26.7.3: FBReannounce loads, its cleanup and NativeHiDPI patches register, the IOGraphics connection-change symbol resolves, and rotated scaling is advertised. The deployed kext's `CFBundleVersion` remains 0.2.5 although its Lilu module version is 0.3.0.
